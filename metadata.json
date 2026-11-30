@@ -1,0 +1,6 @@
+{
+  "name": "KnockTrace: Field Sales Tracking, Visit Verification and Reporting",
+  "description": "Mobile-first field sales tracking, visit verification, digital diary, and team reporting platform for door-to-door sales teams.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

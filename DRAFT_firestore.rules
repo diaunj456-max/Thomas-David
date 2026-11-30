@@ -1,0 +1,591 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'diaunj456@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isVerified() && userDocExists() && currentUserData().status == 'active';
+    }
+
+    function isActiveManager() {
+      return isActiveUser() && currentUserData().role == 'manager';
+    }
+
+    function isActiveSalesman() {
+      return isActiveUser() && currentUserData().role == 'salesman';
+    }
+
+    function myTeamId() {
+      return currentUserData().teamId;
+    }
+
+    function isValidRole(r) {
+      return r in ['salesman', 'manager', 'admin'];
+    }
+
+    function isValidUserStatus(s) {
+      return s in ['pending', 'active', 'deactivated', 'deleted'];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserPayload(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'phone', 'email', 'role', 'requestedRole', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'phone', 'email', 'role', 'requestedRole', 'status',
+          'teamId', 'managerId', 'approvedBy', 'deactivatedReason', 'createdAt', 'updatedAt', 'approvedAt'
+        ])
+        && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && isValidRole(data.role)
+        && isValidRole(data.requestedRole)
+        && isValidUserStatus(data.status)
+        && (!('teamId' in data) || data.teamId == null || (data.teamId is string && data.teamId.size() <= 128))
+        && (!('managerId' in data) || data.managerId == null || (data.managerId is string && data.managerId.size() <= 128))
+        && (!('approvedBy' in data) || data.approvedBy == null || (data.approvedBy is string && data.approvedBy.size() <= 128))
+        && (!('deactivatedReason' in data) || data.deactivatedReason == null || (data.deactivatedReason is string && data.deactivatedReason.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeam(data) {
+      return data.keys().hasAll(['id', 'name', 'managerId', 'shiftStart', 'shiftEnd', 'dailyTarget', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'managerId', 'shiftStart', 'shiftEnd', 'dailyTarget', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidId(data.managerId)
+        && data.shiftStart is string && data.shiftStart.size() >= 4 && data.shiftStart.size() <= 10
+        && data.shiftEnd is string && data.shiftEnd.size() >= 4 && data.shiftEnd.size() <= 10
+        && data.dailyTarget is number && data.dailyTarget >= 1 && data.dailyTarget <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidZone(data) {
+      return data.keys().hasAll(['id', 'teamId', 'name', 'lat', 'lng', 'radiusMeters', 'createdAt'])
+        && data.keys().hasOnly(['id', 'teamId', 'name', 'lat', 'lng', 'radiusMeters', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.teamId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.lat is number && data.lng is number
+        && data.radiusMeters is number && data.radiusMeters >= 50 && data.radiusMeters <= 100000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidShift(data) {
+      return data.keys().hasAll(['id', 'userId', 'status', 'mode', 'startedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'teamId', 'status', 'mode', 'startLat', 'startLng', 'endLat', 'endLng', 'startedAt', 'endedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.status in ['active', 'ended']
+        && data.mode in ['auto', 'manual']
+        && data.startedAt is timestamp;
+    }
+
+    function isValidLocationPoint(data) {
+      return data.keys().hasAll(['id', 'userId', 'shiftId', 'lat', 'lng', 'accuracy', 'isMock', 'recordedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'teamId', 'shiftId', 'lat', 'lng', 'accuracy', 'batteryLevel', 'isMock', 'recordedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.shiftId)
+        && data.lat is number && data.lng is number && data.accuracy is number
+        && data.isMock is bool
+        && data.recordedAt is timestamp;
+    }
+
+    function isValidBreak(data) {
+      return data.keys().hasAll(['id', 'userId', 'shiftId', 'reason', 'mode', 'startedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'teamId', 'shiftId', 'reason', 'mode', 'lat', 'lng', 'durationMinutes', 'startedAt', 'endedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.shiftId)
+        && data.reason in ['tea', 'prayer', 'lunch', 'auto_stationary', 'other']
+        && data.mode in ['auto', 'manual']
+        && data.startedAt is timestamp;
+    }
+
+    function isValidTrackingEvent(data) {
+      return data.keys().hasAll(['id', 'userId', 'shiftId', 'eventType', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'teamId', 'shiftId', 'eventType', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.shiftId)
+        && data.eventType in ['gps_off', 'gps_restored', 'permission_denied', 'shift_auto_start', 'shift_auto_end']
+        && (!('details' in data) || (data.details is string && data.details.size() <= 400))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'name', 'phone', 'visitCount', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'phone', 'cnic', 'address', 'area', 'visitCount', 'mergedIntoId', 'lastSeenAt', 'createdAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20
+        && (!('cnic' in data) || data.cnic == null || (data.cnic is string && data.cnic.size() <= 13))
+        && data.visitCount is number && data.visitCount >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVisit(data) {
+      return data.keys().hasAll(['id', 'referenceNo', 'userId', 'customerName', 'phone', 'address', 'area', 'serviceType', 'outcome', 'reviewStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'referenceNo', 'userId', 'teamId', 'customerId', 'customerName', 'phone', 'address', 'area',
+          'serviceType', 'outcome', 'notes', 'followUpDate', 'lat', 'lng', 'accuracy', 'photoUrl', 'photoDHash',
+          'reviewStatus', 'riskLabel', 'riskScore', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.referenceNo is string && data.referenceNo.size() >= 4 && data.referenceNo.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20
+        && data.address is string && data.address.size() >= 3 && data.address.size() <= 300
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 120
+        && data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 80
+        && data.outcome in ['Interested', 'Not interested', 'Already has service', 'Come back later', 'No answer']
+        && data.reviewStatus in ['pending', 'approved', 'rejected', 'explanation_requested', 'escalated', 'false_alarm', 'confirmed_fraud']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVisitReview(data) {
+      return data.keys().hasAll(['id', 'visitId', 'reviewerId', 'action', 'createdAt'])
+        && data.keys().hasOnly(['id', 'visitId', 'teamId', 'reviewerId', 'action', 'comment', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.visitId)
+        && isValidId(data.reviewerId)
+        && data.action in ['approved', 'rejected', 'explanation_requested', 'false_alarm', 'confirmed_fraud', 'escalated']
+        && (!('comment' in data) || (data.comment is string && data.comment.size() <= 1000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReviewMessage(data) {
+      return data.keys().hasAll(['id', 'visitId', 'senderId', 'message', 'createdAt'])
+        && data.keys().hasOnly(['id', 'visitId', 'teamId', 'senderId', 'message', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.visitId)
+        && isValidId(data.senderId)
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll(['id', 'referenceNo', 'userId', 'customerName', 'phone', 'cnic', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'referenceNo', 'userId', 'teamId', 'customerName', 'phone', 'cnic', 'packageId', 'status', 'lat', 'lng', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.referenceNo is string && data.referenceNo.size() >= 4 && data.referenceNo.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20
+        && data.cnic is string && data.cnic.size() == 13
+        && data.status in ['Draft', 'Submitted', 'Received', 'Forwarded', 'Installed', 'Rejected', 'Correction Requested']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplicationDocument(data) {
+      return data.keys().hasAll(['id', 'applicationId', 'userId', 'docType', 'dataUrlOrPath', 'createdAt'])
+        && data.keys().hasOnly(['id', 'applicationId', 'userId', 'teamId', 'docType', 'dataUrlOrPath', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.applicationId)
+        && isValidId(data.userId)
+        && data.docType in ['cnic_front', 'cnic_back', 'bill_photo', 'visit_photo']
+        && data.dataUrlOrPath is string && data.dataUrlOrPath.size() >= 1 && data.dataUrlOrPath.size() <= 220000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPackage(data) {
+      return data.keys().hasAll(['id', 'name', 'serviceType', 'pricePkr', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'serviceType', 'pricePkr', 'speed', 'active', 'createdAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.serviceType is string && data.serviceType.size() >= 2 && data.serviceType.size() <= 80
+        && data.pricePkr is number && data.pricePkr >= 0
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDiaryEntry(data) {
+      return data.keys().hasAll(['id', 'userId', 'customerName', 'phone', 'billMonth', 'amountPkr', 'followUpDone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'teamId', 'customerName', 'phone', 'billMonth', 'amountPkr', 'notes', 'followUpDate', 'followUpDone', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20
+        && data.billMonth is string && data.billMonth.size() >= 1 && data.billMonth.size() <= 20
+        && data.amountPkr is number && data.amountPkr >= 0
+        && data.followUpDone is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientId', 'title', 'body', 'category', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientId', 'title', 'body', 'category', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.recipientId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 500
+        && data.category in ['approval', 'review', 'tracking', 'message', 'system']
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorRole', 'action', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && data.actorRole in ['salesman', 'manager', 'admin', 'system']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 100
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['id', 'timezone', 'currency', 'trackingIntervalSec', 'silentAfterMinutes', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'timezone', 'currency', 'trackingIntervalSec', 'silentAfterMinutes', 'updatedAt'])
+        && isValidId(data.id)
+        && data.timezone is string && data.timezone.size() >= 2 && data.timezone.size() <= 64
+        && data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 10
+        && data.trackingIntervalSec is number && data.trackingIntervalSec >= 10 && data.trackingIntervalSec <= 600
+        && data.silentAfterMinutes is number && data.silentAfterMinutes >= 1 && data.silentAfterMinutes <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (PII isolated: owner, own team manager, or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) || isAdmin() || (isActiveManager() && existing().teamId != null && existing().teamId == myTeamId())
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.uid == request.auth.uid ||
+        (resource.data.teamId != null && resource.data.teamId == myTeamId() && isActiveManager())
+      );
+      allow create: if isVerified() && isValidId(userId) && isValidUserPayload(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Self-registration: strictly pending and lowest-privilege role
+          (isOwner(userId) && incoming().status == 'pending' && incoming().role == 'salesman' && !('teamId' in incoming()) && !('managerId' in incoming()) && !('approvedBy' in incoming()))
+          ||
+          // Bootstrapped project owner first-admin creation
+          (isOwner(userId) && isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'active')
+          ||
+          // Existing Admin creating a user
+          isAdmin()
+        );
+      allow update: if isVerified() && isValidId(userId) && isValidUserPayload(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          (isOwner(userId) && existing().status != 'deactivated' && existing().status != 'deleted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 2. Admins marker collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isValidAdminMarker(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && (
+          (isOwner(userId) && isBootstrappedAdmin() && incoming().grantedBy == request.auth.uid)
+          ||
+          (isAdmin() && incoming().grantedBy == request.auth.uid)
+        );
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+      allow update: if false;
+    }
+
+    // 3. Teams
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId) && (isAdmin() || (isActiveUser() && myTeamId() == teamId));
+      allow list: if isAdmin() || (isActiveUser() && resource.data.id == myTeamId());
+      allow create: if isAdmin() && isValidId(teamId) && isValidTeam(incoming())
+        && incoming().id == teamId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(teamId) && isValidTeam(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          (isActiveManager() && existing().managerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['shiftStart', 'shiftEnd', 'dailyTarget', 'updatedAt']))
+        );
+      allow delete: if isValidId(teamId) && isAdmin();
+    }
+
+    // 4. Zones
+    match /zones/{zoneId} {
+      allow get: if isValidId(zoneId) && (isAdmin() || (isActiveUser() && existing().teamId == myTeamId()));
+      allow list: if isAdmin() || (isActiveUser() && resource.data.teamId == myTeamId());
+      allow create: if isValidId(zoneId) && isValidZone(incoming())
+        && incoming().id == zoneId && incoming().createdAt == request.time
+        && (isAdmin() || (isActiveManager() && incoming().teamId == myTeamId()));
+      allow update: if isValidId(zoneId) && isValidZone(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || (isActiveManager() && existing().teamId == myTeamId()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lat', 'lng', 'radiusMeters'])));
+      allow delete: if isValidId(zoneId) && (isAdmin() || (isActiveManager() && existing().teamId == myTeamId()));
+    }
+
+    // 5. Shifts
+    match /shifts/{shiftId} {
+      allow get: if isValidId(shiftId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(shiftId) && isActiveUser() && isValidShift(incoming())
+        && incoming().id == shiftId && incoming().userId == request.auth.uid && incoming().startedAt == request.time;
+      allow update: if isValidId(shiftId) && isActiveUser() && isValidShift(incoming())
+        && incoming().id == existing().id && incoming().userId == existing().userId && incoming().startedAt == existing().startedAt
+        && existing().status != 'ended'
+        && (isAdmin() || (existing().userId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endLat', 'endLng', 'endedAt'])));
+      allow delete: if false;
+    }
+
+    // 6. Location Points
+    match /locationPoints/{pointId} {
+      allow get: if isValidId(pointId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(pointId) && isActiveUser() && isValidLocationPoint(incoming())
+        && incoming().id == pointId && incoming().userId == request.auth.uid && incoming().recordedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 7. Breaks
+    match /breaks/{breakId} {
+      allow get: if isValidId(breakId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(breakId) && isActiveUser() && isValidBreak(incoming())
+        && incoming().id == breakId && incoming().userId == request.auth.uid && incoming().startedAt == request.time;
+      allow update: if isValidId(breakId) && isActiveUser() && isValidBreak(incoming())
+        && incoming().id == existing().id && incoming().userId == existing().userId && incoming().startedAt == existing().startedAt
+        && (isAdmin() || (existing().userId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['durationMinutes', 'endedAt'])));
+      allow delete: if false;
+    }
+
+    // 8. Tracking Events
+    match /trackingEvents/{eventId} {
+      allow get: if isValidId(eventId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(eventId) && isActiveUser() && isValidTrackingEvent(incoming())
+        && incoming().id == eventId && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 9. Customers
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.id != null;
+      allow create: if isValidId(customerId) && isActiveUser() && isValidCustomer(incoming())
+        && incoming().id == customerId && incoming().createdAt == request.time;
+      allow update: if isValidId(customerId) && isActiveUser() && isValidCustomer(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['visitCount', 'lastSeenAt', 'address', 'area']));
+      allow delete: if false;
+    }
+
+    // 10. Visits
+    match /visits/{visitId} {
+      allow get: if isValidId(visitId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(visitId) && isActiveUser() && isValidVisit(incoming())
+        && incoming().id == visitId && incoming().userId == request.auth.uid
+        && incoming().reviewStatus == 'pending'
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(visitId) && isActiveUser() && isValidVisit(incoming())
+        && incoming().id == existing().id && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          (isActiveManager() && existing().teamId == myTeamId()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reviewStatus', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 11. Visit Reviews
+    match /visitReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (isAdmin() || (isActiveManager() && existing().teamId == myTeamId()));
+      allow list: if isAdmin() || (isActiveManager() && resource.data.teamId == myTeamId());
+      allow create: if isValidId(reviewId) && isValidVisitReview(incoming())
+        && incoming().id == reviewId && incoming().reviewerId == request.auth.uid && incoming().createdAt == request.time
+        && (isAdmin() || (isActiveManager() && incoming().teamId == myTeamId()));
+      allow update, delete: if false;
+    }
+
+    // 12. Review Messages
+    match /reviewMessages/{messageId} {
+      allow get: if isValidId(messageId) && (isAdmin() || (isActiveUser() && (existing().senderId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.senderId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(messageId) && isActiveUser() && isValidReviewMessage(incoming())
+        && incoming().id == messageId && incoming().senderId == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 13. Applications
+    match /applications/{applicationId} {
+      allow get: if isValidId(applicationId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(applicationId) && isActiveUser() && isValidApplication(incoming())
+        && incoming().id == applicationId && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(applicationId) && isActiveUser() && isValidApplication(incoming())
+        && incoming().id == existing().id && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          (isActiveManager() && existing().teamId == myTeamId()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          ||
+          (existing().userId == request.auth.uid && existing().status in ['Draft', 'Correction Requested']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'phone', 'cnic', 'packageId', 'status', 'lat', 'lng', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 14. Application Documents
+    match /applicationDocuments/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(docId) && isActiveUser() && isValidApplicationDocument(incoming())
+        && incoming().id == docId && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 15. Packages
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.id != null;
+      allow create: if isValidId(packageId) && isAdmin() && isValidPackage(incoming())
+        && incoming().id == packageId && incoming().createdAt == request.time;
+      allow update: if isValidId(packageId) && isAdmin() && isValidPackage(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(packageId) && isAdmin();
+    }
+
+    // 16. Diary Entries
+    match /diaryEntries/{entryId} {
+      allow get: if isValidId(entryId) && (isAdmin() || (isActiveUser() && (existing().userId == request.auth.uid || (isActiveManager() && existing().teamId == myTeamId()))));
+      allow list: if isAdmin() || (isActiveUser() && (resource.data.userId == request.auth.uid || (isActiveManager() && resource.data.teamId == myTeamId())));
+      allow create: if isValidId(entryId) && isActiveUser() && isValidDiaryEntry(incoming())
+        && incoming().id == entryId && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId) && isActiveUser() && isValidDiaryEntry(incoming())
+        && incoming().id == existing().id && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (existing().userId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'phone', 'billMonth', 'amountPkr', 'notes', 'followUpDate', 'followUpDone', 'updatedAt'])));
+      allow delete: if isValidId(entryId) && (isAdmin() || (isActiveUser() && existing().userId == request.auth.uid));
+    }
+
+    // 17. Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isAdmin() || (isSignedIn() && existing().recipientId == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.recipientId == request.auth.uid);
+      allow create: if isValidId(notificationId) && isVerified() && isValidNotification(incoming())
+        && incoming().id == notificationId && incoming().createdAt == request.time
+        && (isAdmin() || isActiveManager());
+      allow update: if isValidId(notificationId) && isVerified() && isValidNotification(incoming())
+        && incoming().id == existing().id && incoming().recipientId == existing().recipientId && incoming().createdAt == existing().createdAt
+        && existing().recipientId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+
+    // 18. Audit Logs (Append-Only Immutable)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isVerified() && isValidAuditLog(incoming())
+        && incoming().id == logId && incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 19. Settings (Hidden from salesmen)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (isAdmin() || isActiveManager());
+      allow list: if isAdmin() || (isActiveManager() && resource.data.id != null);
+      allow create: if isValidId(settingId) && isAdmin() && isValidSettings(incoming())
+        && incoming().id == settingId && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAdmin() && isValidSettings(incoming())
+        && incoming().id == existing().id && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Connection test doc
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+  }
+}

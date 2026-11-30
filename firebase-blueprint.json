@@ -1,0 +1,411 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered KnockTrace user account with role, approval status, and team assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 10, "maxLength": 20, "pattern": "^03[0-9]{9}$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["salesman", "manager", "admin"] },
+        "requestedRole": { "type": "string", "enum": ["salesman", "manager", "admin"] },
+        "status": { "type": "string", "enum": ["pending", "active", "deactivated", "deleted"] },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "managerId": { "type": "string", "maxLength": 128 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "deactivatedReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "approvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "phone", "email", "role", "requestedRole", "status", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server/Admin-controlled marker confirming Admin privileges for a UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Sales team managed by a Manager.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "managerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shiftStart": { "type": "string", "maxLength": 10 },
+        "shiftEnd": { "type": "string", "maxLength": 10 },
+        "dailyTarget": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "managerId", "shiftStart", "shiftEnd", "dailyTarget", "createdAt", "updatedAt"]
+    },
+    "Zone": {
+      "title": "Zone",
+      "description": "Geographic territory defined by center coordinates and radius in meters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "radiusMeters": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "name", "lat", "lng", "radiusMeters", "createdAt"]
+    },
+    "Shift": {
+      "title": "Shift",
+      "description": "Attendance shift record for a salesman.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "ended"] },
+        "mode": { "type": "string", "enum": ["auto", "manual"] },
+        "startLat": { "type": "number" },
+        "startLng": { "type": "number" },
+        "endLat": { "type": "number" },
+        "endLng": { "type": "number" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "status", "mode", "startedAt"]
+    },
+    "LocationPoint": {
+      "title": "LocationPoint",
+      "description": "GPS telemetry sample captured during an active shift.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "batteryLevel": { "type": "number" },
+        "isMock": { "type": "boolean" },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "shiftId", "lat", "lng", "accuracy", "isMock", "recordedAt"]
+    },
+    "BreakRecord": {
+      "title": "BreakRecord",
+      "description": "Auto-detected or manual break during a shift.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "enum": ["tea", "prayer", "lunch", "auto_stationary", "other"] },
+        "mode": { "type": "string", "enum": ["auto", "manual"] },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "shiftId", "reason", "mode", "startedAt"]
+    },
+    "TrackingEvent": {
+      "title": "TrackingEvent",
+      "description": "GPS status or permission interruption event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "eventType": { "type": "string", "enum": ["gps_off", "gps_restored", "permission_denied", "shift_auto_start", "shift_auto_end"] },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "shiftId", "eventType", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Normalized customer profile indexed by phone and 13-digit CNIC.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^03[0-9]{9}$", "maxLength": 20 },
+        "cnic": { "type": "string", "pattern": "^[0-9]{13}$", "maxLength": 13 },
+        "address": { "type": "string", "maxLength": 300 },
+        "area": { "type": "string", "maxLength": 120 },
+        "visitCount": { "type": "number" },
+        "mergedIntoId": { "type": "string", "maxLength": 128 },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "visitCount", "createdAt"]
+    },
+    "Visit": {
+      "title": "Visit",
+      "description": "Door-to-door sales visit with live-camera photo metadata, dHash, GPS, and verification scoring.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceNo": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^03[0-9]{9}$", "maxLength": 20 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "area": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "serviceType": { "type": "string", "maxLength": 80 },
+        "outcome": { "type": "string", "enum": ["Interested", "Not interested", "Already has service", "Come back later", "No answer"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "followUpDate": { "type": "string", "maxLength": 30 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "photoDHash": { "type": "string", "maxLength": 64 },
+        "reviewStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "explanation_requested", "escalated", "false_alarm", "confirmed_fraud"] },
+        "riskLabel": { "type": "string", "enum": ["Green", "Amber", "Red"] },
+        "riskScore": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "referenceNo", "userId", "customerName", "phone", "address", "area", "serviceType", "outcome", "reviewStatus", "createdAt", "updatedAt"]
+    },
+    "VisitReview": {
+      "title": "VisitReview",
+      "description": "Manager or Admin review action and rationale on a visit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "reviewerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "enum": ["approved", "rejected", "explanation_requested", "false_alarm", "confirmed_fraud", "escalated"] },
+        "comment": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "visitId", "reviewerId", "action", "createdAt"]
+    },
+    "ReviewMessage": {
+      "title": "ReviewMessage",
+      "description": "Thread message between manager and salesman on a visit explanation request.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "visitId", "senderId", "message", "createdAt"]
+    },
+    "Application": {
+      "title": "Application",
+      "description": "5-step customer verification and service application.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceNo": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^03[0-9]{9}$", "maxLength": 20 },
+        "cnic": { "type": "string", "pattern": "^[0-9]{13}$", "maxLength": 13 },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Draft", "Submitted", "Received", "Forwarded", "Installed", "Rejected", "Correction Requested"] },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "referenceNo", "userId", "customerName", "phone", "cnic", "status", "createdAt", "updatedAt"]
+    },
+    "ApplicationDocument": {
+      "title": "ApplicationDocument",
+      "description": "Compressed document JPEG or Storage reference separated from main collection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "docType": { "type": "string", "enum": ["cnic_front", "cnic_back", "bill_photo", "visit_photo"] },
+        "dataUrlOrPath": { "type": "string", "maxLength": 220000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "applicationId", "userId", "docType", "dataUrlOrPath", "createdAt"]
+    },
+    "Package": {
+      "title": "Package",
+      "description": "Service package offered in PKR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "serviceType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "pricePkr": { "type": "number" },
+        "speed": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "serviceType", "pricePkr", "active", "createdAt"]
+    },
+    "DiaryEntry": {
+      "title": "DiaryEntry",
+      "description": "Salesman digital diary entry for follow-ups and billing reminders.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^03[0-9]{9}$", "maxLength": 20 },
+        "billMonth": { "type": "string", "maxLength": 20 },
+        "amountPkr": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "followUpDate": { "type": "string", "maxLength": 30 },
+        "followUpDone": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "customerName", "phone", "billMonth", "amountPkr", "followUpDone", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification for approvals, reviews, tracking warnings, or manager messages.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "category": { "type": "string", "enum": ["approval", "review", "tracking", "message", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientId", "title", "body", "category", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only immutable audit log for security and compliance events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["salesman", "manager", "admin", "system"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorRole", "action", "summary", "createdAt"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Organization-wide system, timezone, tracking, and verification rule settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "trackingIntervalSec": { "type": "number" },
+        "silentAfterMinutes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "timezone", "currency", "trackingIntervalSec", "silentAfterMinutes", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles with server/admin-controlled role and approval status."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role verification markers."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Sales teams scoped to a manager."
+    },
+    "/zones/{zoneId}": {
+      "schema": { "$ref": "#/entities/Zone" },
+      "description": "Territory geofence zones per team."
+    },
+    "/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/Shift" },
+      "description": "Attendance shifts."
+    },
+    "/locationPoints/{pointId}": {
+      "schema": { "$ref": "#/entities/LocationPoint" },
+      "description": "Active-shift GPS breadcrumbs."
+    },
+    "/breaks/{breakId}": {
+      "schema": { "$ref": "#/entities/BreakRecord" },
+      "description": "Manual and auto-detected breaks."
+    },
+    "/trackingEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/TrackingEvent" },
+      "description": "GPS loss and shift events."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer registry for duplicate and repeater checks."
+    },
+    "/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/Visit" },
+      "description": "Field sales visit records."
+    },
+    "/visitReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/VisitReview" },
+      "description": "Verification review decisions."
+    },
+    "/reviewMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ReviewMessage" },
+      "description": "Explanation thread messages."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/Application" },
+      "description": "5-step verification applications."
+    },
+    "/applicationDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/ApplicationDocument" },
+      "description": "Compressed document images (<=150 KB JPEG)."
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/Package" },
+      "description": "Service packages in PKR."
+    },
+    "/diaryEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/DiaryEntry" },
+      "description": "Salesman digital diary entries."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notifications."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit log."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "Organization system settings."
+    }
+  }
+}
